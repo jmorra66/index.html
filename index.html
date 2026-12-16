@@ -1,0 +1,141 @@
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+
+ <!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>8s / 12s Interval Timer</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      margin: 0;
+      background-color: #121212;
+      color: #ffffff;
+      text-align: center;
+    }
+    #phase { font-size: 2rem; font-weight: bold; margin-bottom: 10px; color: #4ade80; }
+    #timer { font-size: 5rem; font-weight: bold; margin: 10px 0; }
+    #total { font-size: 1.2rem; color: #aaaaaa; margin-bottom: 30px; }
+    button {
+      font-size: 1.5rem;
+      padding: 15px 40px;
+      border: none;
+      border-radius: 12px;
+      background-color: #3b82f6;
+      color: white;
+      cursor: pointer;
+    }
+    button:active { background-color: #2563eb; }
+  </style>
+</head>
+<body>
+
+  <div id="phase">Ready</div>
+  <div id="timer">8</div>
+  <div id="total">Total Remaining: 20:00</div>
+  <button id="toggleBtn" onclick="toggleTimer()">Start</button>
+
+  <script>
+    let isRunning = false;
+    let totalSeconds = 20 * 60; // 20 minutes (60 full cycles)
+    let currentInterval = 8;
+    let timeLeftInInterval = 8;
+    let timerId = null;
+    let wakeLock = null;
+    let audioCtx = null;
+
+    function playAlert(isEightSecondEnd) {
+      // 1. Vibrate (works on Android)
+      if ("vibrate" in navigator) {
+        navigator.vibrate(isEightSecondEnd ? [200] : [200, 100, 200]);
+      }
+
+      // 2. Play Beep (works on iPhone & Android)
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = "sine";
+      // Higher pitch after 8s, lower pitch after 12s
+      osc.frequency.setValueAtTime(isEightSecondEnd ? 880 : 523.25, audioCtx.currentTime);
+      gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + 0.25);
+    }
+
+    async function requestWakeLock() {
+      try {
+        if ('wakeLock' in navigator) {
+          wakeLock = await navigator.wakeLock.request('screen');
+        }
+      } catch (err) {
+        console.log("Wake lock not supported or denied.");
+      }
+    }
+
+    function updateDisplay() {
+      document.getElementById("timer").innerText = timeLeftInInterval;
+      document.getElementById("phase").innerText = currentInterval === 8 ? "8-Second Phase" : "12-Second Phase";
+      document.getElementById("phase").style.color = currentInterval === 8 ? "#4ade80" : "#60a5fa";
+      
+      const mins = Math.floor(totalSeconds / 60);
+      const secs = totalSeconds % 60;
+      document.getElementById("total").innerText = `Total Remaining: ${mins}:${secs < 10 ? '0' : ''}${secs}`;
+    }
+
+    function toggleTimer() {
+      const btn = document.getElementById("toggleBtn");
+      if (isRunning) {
+        clearInterval(timerId);
+        isRunning = false;
+        btn.innerText = "Resume";
+        if (wakeLock) wakeLock.release();
+      } else {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        requestWakeLock();
+        isRunning = true;
+        btn.innerText = "Pause";
+        updateDisplay();
+
+        timerId = setInterval(() => {
+          totalSeconds--;
+          timeLeftInInterval--;
+
+          if (totalSeconds <= 0) {
+            clearInterval(timerId);
+            isRunning = false;
+            playAlert(false);
+            document.getElementById("phase").innerText = "Complete!";
+            document.getElementById("timer").innerText = "0";
+            document.getElementById("total").innerText = "Total Remaining: 0:00";
+            btn.innerText = "Restart";
+            totalSeconds = 20 * 60;
+            currentInterval = 8;
+            timeLeftInInterval = 8;
+            return;
+          }
+
+          if (timeLeftInInterval <= 0) {
+            const wasEight = (currentInterval === 8);
+            playAlert(wasEight);
+            currentInterval = wasEight ? 12 : 8;
+            timeLeftInInterval = currentInterval;
+          }
+
+          updateDisplay();
+        }, 1000);
+      }
+    }
+  </script>
+</body>
